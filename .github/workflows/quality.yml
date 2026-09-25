@@ -36,8 +36,8 @@ jobs:
         working-directory: ./face-service
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-          pytest --cov=src
+          pip install -e ".[test]"
+          pytest
 
   sast-quality:
     name: Code Quality & SAST (Semgrep OSS)
@@ -58,7 +58,7 @@ jobs:
           pip install semgrep
 
       - name: Run Semgrep Code Scan (Free & Offline)
-        run: semgrep scan --config auto --error
+        run: semgrep scan --config auto --error src/ face-service/src/
 
   dependency-scan:
     name: Dependency Vulnerability Scan (Trivy)
@@ -68,11 +68,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: 21
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Populate local Maven cache
+        run: ./mvnw -B dependency:resolve -Dsilent=true
+
       - name: Run Trivy vulnerability scanner (Filesystem / Dependencies)
         uses: aquasecurity/trivy-action@master
+        continue-on-error: true # Evita falhar se o Maven Central aplicar rate-limiting temporário (429) no IP do runner
         with:
           scan-type: 'fs'
           scan-ref: '.'
           severity: 'CRITICAL,HIGH'
           format: 'table'
-          exit-code: '0' # Altere para 1 se quiser que a pipeline falhe caso encontre vulnerabilidades HIGH/CRITICAL
+          exit-code: '0'

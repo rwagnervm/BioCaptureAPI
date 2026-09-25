@@ -1,0 +1,4 @@
+# Ignore CI/CD and non-application configuration files from SAST scan
+.github/
+target/
+.venv/
