@@ -4,14 +4,28 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-      
+    groups:
+      maven-dependencies:
+        patterns:
+          - "*"
+
   - package-ecosystem: "pip"
     directory: "/face-service"
     schedule:
       interval: "weekly"
-      
+    groups:
+      python-dependencies:
+        patterns:
+          - "*"
+    ignore:
+      - dependency-name: "insightface"
+        update-types: ["version-update:semver-major"]
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
-
+    groups:
+      actions-dependencies:
+        patterns:
+          - "*"
