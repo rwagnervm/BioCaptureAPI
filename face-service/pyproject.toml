@@ -6,10 +6,10 @@ build-backend = "hatchling.build"
 name = "biocapture-face-service"
 version = "0.1.0"
 description = "Internal InsightFace embedding service for BioCaptureAPI"
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.116,<1",
-    "insightface==0.7.3",
+    "insightface>=2.0,<3",
     "numpy>=2,<3",
     "onnxruntime>=1.22,<2",
     "opencv-python-headless>=4.12,<6",
