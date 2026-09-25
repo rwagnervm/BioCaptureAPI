@@ -42,6 +42,11 @@ face-service/.venv/
 face-service/models/
 face-service/.pytest_cache/
 face-service/**/__pycache__/
+face-service/.coverage
+face-service/coverage.json
+face-service/target/
+semgrep.json
+trivy-results.txt
 
 # Plugin directory
 /.quarkus/cli/plugins/

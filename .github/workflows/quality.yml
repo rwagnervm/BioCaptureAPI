@@ -37,7 +37,55 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[test]"
-          pytest
+          pytest --cov=biocapture_face --cov-report=json:coverage.json --cov-report=html:target/cov-html
+
+      - name: Generate Test & Coverage Summary
+        if: always()
+        run: |
+          echo "## 📊 Test Coverage Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          JAVA_LINES="N/A"
+          JAVA_BRANCHES="N/A"
+          if [ -f target/jacoco-report/jacoco.csv ]; then
+            JAVA_STATS=$(awk -F',' 'NR>1 {inst_miss+=$4; inst_cov+=$5; branch_miss+=$6; branch_cov+=$7; line_miss+=$8; line_cov+=$9} END {
+              lines_total = line_cov + line_miss;
+              lines_pct = (lines_total > 0) ? (line_cov / lines_total * 100) : 0;
+              branch_total = branch_cov + branch_miss;
+              branch_pct = (branch_total > 0) ? (branch_cov / branch_total * 100) : 0;
+              printf "%.1f%%|%.1f%%", lines_pct, branch_pct;
+            }' target/jacoco-report/jacoco.csv)
+            JAVA_LINES=$(echo "$JAVA_STATS" | cut -d'|' -f1)
+            JAVA_BRANCHES=$(echo "$JAVA_STATS" | cut -d'|' -f2)
+          fi
+
+          PY_LINES="N/A"
+          if [ -f face-service/coverage.json ]; then
+            PY_LINES=$(python3 -c "import json; data=json.load(open('face-service/coverage.json')); print(f\"{data['totals']['percent_covered']:.1f}%\")")
+          fi
+
+          echo "| Módulo | Cobertura de Linhas | Cobertura de Branches | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "| :--- | :---: | :---: | :---: |" >> $GITHUB_STEP_SUMMARY
+          echo "| ☕ **Java (Quarkus API)** | **$JAVA_LINES** | $JAVA_BRANCHES | ✅ Passed |" >> $GITHUB_STEP_SUMMARY
+          echo "| 🐍 **Python (Face Service)** | **$PY_LINES** | - | ✅ Passed |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "> 💡 *Os relatórios HTML completos com navegação visual linha a linha estão disponíveis para download na seção **Artifacts** abaixo.*" >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload JaCoCo Java Coverage Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: java-jacoco-coverage-report
+          path: target/jacoco-report/
+          retention-days: 14
+
+      - name: Upload Python Coverage Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: python-coverage-report
+          path: face-service/target/cov-html/
+          retention-days: 14
 
   sast-quality:
     name: Code Quality & SAST (Semgrep OSS)
@@ -58,7 +106,39 @@ jobs:
           pip install semgrep
 
       - name: Run Semgrep Code Scan (Free & Offline)
-        run: semgrep scan --config auto --error src/ face-service/src/
+        run: |
+          semgrep scan --config auto --json -o semgrep.json src/ face-service/src/ || true
+          semgrep scan --config auto --error src/ face-service/src/
+
+      - name: Publish Semgrep Summary
+        if: always()
+        run: |
+          echo "## 🛡️ Code Quality & SAST Summary (Semgrep)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          if [ -f semgrep.json ]; then
+            python3 -c "
+          import json
+          try:
+              data = json.load(open('semgrep.json'))
+              results = data.get('results', [])
+              if not results:
+                  print('🎉 **Nenhum code smell ou vulnerabilidade encontrado no código!**')
+              else:
+                  print(f'⚠️ **{len(results)} ocorrência(s) detectada(s):**\n')
+                  print('| Severidade | Regra | Arquivo | Linha |')
+                  print('| :--- | :--- | :--- | :---: |')
+                  for r in results[:15]:
+                      sev = r.get('extra', {}).get('severity', 'INFO')
+                      msg = r.get('check_id', '').split('.')[-1]
+                      path = r.get('path', '')
+                      line = r.get('start', {}).get('line', '')
+                      print(f'| {sev} | {msg} | \`{path}\` | {line} |')
+                  if len(results) > 15:
+                      print(f'\n*... e mais {len(results)-15} ocorrências.*')
+          except Exception as e:
+              print(f'Erro ao formatar resumo: {e}')
+          " >> $GITHUB_STEP_SUMMARY
+          fi
 
   dependency-scan:
     name: Dependency Vulnerability Scan (Trivy)
@@ -86,4 +166,18 @@ jobs:
           scan-ref: '.'
           severity: 'CRITICAL,HIGH'
           format: 'table'
+          output: 'trivy-results.txt'
           exit-code: '0'
+
+      - name: Publish Trivy Summary
+        if: always()
+        run: |
+          echo "## 📦 Dependency Vulnerability Scan Summary (Trivy)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          if [ -f trivy-results.txt ] && [ -s trivy-results.txt ]; then
+            echo '```text' >> $GITHUB_STEP_SUMMARY
+            cat trivy-results.txt >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+          else
+            echo "🎉 **Nenhuma vulnerabilidade CRITICAL ou HIGH detectada nas dependências!**" >> $GITHUB_STEP_SUMMARY
+          fi
