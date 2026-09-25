@@ -1,0 +1,184 @@
+@host = localhost:3001
+
+### Cadastrar somente face
+POST /register
+Host: {{host}}
+Content-Type: application/json
+
+{
+    "identifier": "face-example",
+    "name": "Face Example",
+    "face": {
+        "base64": "BASE64_PNG_OU_JPEG"
+    }
+}
+
+### Buscar face
+POST /searchFace
+Host: {{host}}
+Content-Type: application/json
+
+{
+    "base64": "BASE64_PNG_OU_JPEG"
+}
+
+### Comparar fingerprints wsq base64
+POST /compare
+Host: {{host}}
+Content-Type: application/json
+
+{
+    "probe": "BASE64_WSQ_AQUI",
+    "candidate": "BASE64_WSQ_AQUI"
+}
+
+### Cadastrar fingerprints wsq base64
+POST /register
+Host: {{host}}
+Content-Type: application/json
+
+{
+    "identifier": "87333953300",
+    "name": "Roberto Wagner",
+    "fingerprints": [
+        {
+            "position": 0,
+            "base64": "BASE64_WSQ_AQUI"
+        },
+        {
+            "position": 1,
+            "base64": "BASE64_WSQ_AQUI"
+        },
+        {
+            "position": 2,
+            "base64": "BASE64_WSQ_AQUI"
+        },
+        {
+            "position": 3,
+            "base64": "BASE64_WSQ_AQUI"
+        },
+        {
+            "position": 4,
+            "base64": "BASE64_WSQ_AQUI"
+        },
+        {
+            "position": 5,
+            "base64": "BASE64_WSQ_AQUI"
+        },
+        {
+            "position": 6,
+            "base64": "BASE64_WSQ_AQUI"
+        },
+        {
+            "position": 7,
+            "base64": "BASE64_WSQ_AQUI"
+        },
+        {
+            "position": 8,
+            "base64": "BASE64_WSQ_AQUI"
+        },
+        {
+            "position": 9,
+            "base64": "BASE64_WSQ_AQUI"
+        }
+    ]
+}
+
+### Cadastrar fingerprints wsq base64
+POST /register
+Host: {{host}}
+Content-Type: application/json
+
+{
+  "identifier": "12345678900",
+  "name": "João da Silva",
+  "fingerprints": [
+    {
+      "position": 0,
+       "base64": "BASE64_PNG_OU_JPEG"
+    },
+    {
+      "position": 1,
+       "base64": "BASE64_PNG_OU_JPEG"
+    },
+    {
+      "position": 2,
+       "base64": "BASE64_PNG_OU_JPEG"
+    },
+    {
+      "position": 3,
+       "base64": "BASE64_PNG_OU_JPEG"
+    },
+    {
+      "position": 4,
+       "base64": "BASE64_PNG_OU_JPEG"
+    },
+    {
+      "position": 5,
+       "base64": "BASE64_PNG_OU_JPEG"
+    },
+    {
+      "position": 6,
+       "base64": "BASE64_PNG_OU_JPEG"
+    },
+    {
+      "position": 7,
+       "base64": "BASE64_PNG_OU_JPEG"
+    },
+    {
+      "position": 8,
+       "base64": "BASE64_PNG_OU_JPEG"
+    },
+    {
+      "position": 9,
+       "base64": "BASE64_PNG_OU_JPEG"
+    }
+  ]
+}
+
+### Cadastrar fingerprints wsq base64
+POST /search
+Host: {{host}}
+Content-Type: application/json
+
+{
+    "base64": "BASE64_WSQ_AQUI"
+}
+
+### Comparar fingerprints por multipart (ajuste os caminhos)
+POST /compare
+Host: {{host}}
+Content-Type: multipart/form-data; boundary=BioCaptureBoundary
+
+--BioCaptureBoundary
+Content-Disposition: form-data; name="probe"; filename="probe.wsq"
+Content-Type: application/octet-stream
+
+< ./fixtures/probe.wsq
+--BioCaptureBoundary
+Content-Disposition: form-data; name="candidate"; filename="candidate.png"
+Content-Type: application/octet-stream
+
+< ./fixtures/candidate.png
+--BioCaptureBoundary--
+
+### Buscar fingerprint por multipart (ajuste o caminho)
+POST /search
+Host: {{host}}
+Content-Type: multipart/form-data; boundary=BioCaptureBoundary
+
+--BioCaptureBoundary
+Content-Disposition: form-data; name="fingerprint"; filename="probe.wsq"
+Content-Type: application/octet-stream
+
+< ./fixtures/probe.wsq
+--BioCaptureBoundary--
+
+### Cadastrar fingerprints wsq base64
+POST /search
+Host: {{host}}
+Content-Type: application/json
+
+{
+    "base64": "BASE64_PNG_OU_JPEG"
+}

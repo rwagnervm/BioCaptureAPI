@@ -1,0 +1,41 @@
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.6-pg18
+    environment:
+      POSTGRES_DB: sourceafis
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - biocapture-postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sourceafis"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  face-service:
+    build:
+      context: face-service
+    environment:
+      FACE_API_KEY: ${FACE_SERVICE_API_KEY:-development-only-key}
+      FACE_MODEL_ID: ${FACE_MODEL_ID:-licensed-model-id}
+      FACE_MODEL_ROOT: /models
+      FACE_MODEL_FILE: ${FACE_MODEL_FILE:-/models/licensed-model-id/recognition.onnx}
+      FACE_MODEL_SHA256: ${FACE_MODEL_DIGEST:-0000000000000000000000000000000000000000000000000000000000000000}
+      FACE_PREPROCESSING_VERSION: ${FACE_PREPROCESSING_VERSION:-v1}
+      FACE_EMBEDDING_DIMENSION: ${FACE_EMBEDDING_DIMENSION:-512}
+      FACE_PROVIDER: ${FACE_PROVIDER:-CPUExecutionProvider}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./face-service/models:/models:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  biocapture-postgres:
