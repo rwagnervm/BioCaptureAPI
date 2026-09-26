@@ -108,6 +108,9 @@ echo "✔ Face Service (InsightFace real) pronto!"
 
 # 3. Iniciar API Principal (Quarkus na porta 3001)
 echo "3/3. Iniciando BioCaptureAPI (Quarkus na porta 3001)..."
+if command -v fuser >/dev/null 2>&1; then
+    fuser -k 3001/tcp >/dev/null 2>&1 || true
+fi
 if [ -z "$JAVA_HOME" ]; then
     if [ -d "/usr/lib/jvm/java-21-openjdk-amd64" ]; then
         export JAVA_HOME="/usr/lib/jvm/java-21-openjdk-amd64"
