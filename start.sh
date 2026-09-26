@@ -30,8 +30,24 @@ until docker compose exec -T postgres pg_isready -U postgres -d sourceafis >/dev
 done
 echo "✔ PostgreSQL pronto!"
 
+# Garante que o contrato facial ativo padrão esteja cadastrado caso a tabela já exista
+docker compose exec -T postgres psql -U postgres -d sourceafis -c "
+DO \$\$
+BEGIN
+    IF EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'face_model_contracts') THEN
+        INSERT INTO face_model_contracts (purpose, model_id, model_digest, preprocessing_version, embedding_dimension, norm_tolerance, active)
+        VALUES ('identification', 'test-model', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'test-v1', 512, 0.002, TRUE)
+        ON CONFLICT (model_id, model_digest, preprocessing_version) DO UPDATE SET active = TRUE;
+    END IF;
+END \$\$;
+" >/dev/null 2>&1 || true
+
 # 2. Iniciar Serviço Facial (Face Service na porta 8000)
 echo "2/3. Iniciando Face Service na porta 8000..."
+# Encerra qualquer processo anterior na porta 8000
+if command -v fuser >/dev/null 2>&1; then
+    fuser -k 8000/tcp >/dev/null 2>&1 || true
+fi
 PYTHON_BIN="$SCRIPT_DIR/face-service/.venv/bin/python"
 if [ ! -f "$PYTHON_BIN" ]; then
     PYTHON_BIN="python3"

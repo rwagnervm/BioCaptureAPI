@@ -1,8 +1,42 @@
 import json
 import hashlib
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 class MockFaceHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def read_payload(self):
+        te = self.headers.get("Transfer-Encoding", "").lower()
+        if "chunked" in te:
+            chunks = []
+            while True:
+                line = self.rfile.readline()
+                if not line:
+                    break
+                line = line.strip()
+                if not line:
+                    continue
+                chunk_size_str = line.split(b";")[0].strip()
+                chunk_size = int(chunk_size_str, 16)
+                if chunk_size == 0:
+                    while True:
+                        trailer = self.rfile.readline().strip()
+                        if not trailer:
+                            break
+                    break
+                chunk_data = self.rfile.read(chunk_size)
+                chunks.append(chunk_data)
+                self.rfile.readline()  # consume trailing \r\n
+            return b"".join(chunks)
+        else:
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+            except (ValueError, TypeError):
+                content_length = 0
+            if content_length > 0:
+                return self.rfile.read(content_length)
+            return b""
+
     def do_GET(self):
         if self.path == "/health":
             body = json.dumps({
@@ -21,8 +55,7 @@ class MockFaceHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path == "/v1/embeddings":
-            content_length = int(self.headers.get("Content-Length", 0))
-            payload = self.rfile.read(content_length)
+            payload = self.read_payload()
 
             # Vetor determinístico normalizado L2 de 512 dimensões a partir do hash do payload
             h = hashlib.sha256(payload).digest()
@@ -55,5 +88,5 @@ class MockFaceHandler(BaseHTTPRequestHandler):
         pass
 
 if __name__ == "__main__":
-    server = HTTPServer(("0.0.0.0", 8000), MockFaceHandler)
+    server = ThreadingHTTPServer(("0.0.0.0", 8000), MockFaceHandler)
     server.serve_forever()
