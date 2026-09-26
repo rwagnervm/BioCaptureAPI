@@ -1,5 +1,6 @@
 import json
 import hashlib
+import email
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 class MockFaceHandler(BaseHTTPRequestHandler):
@@ -37,6 +38,34 @@ class MockFaceHandler(BaseHTTPRequestHandler):
                 return self.rfile.read(content_length)
             return b""
 
+    def extract_image_bytes(self, payload):
+        content_type = self.headers.get("Content-Type", "")
+        if "multipart/form-data" in content_type:
+            try:
+                hdr = f"Content-Type: {content_type}\r\n\r\n".encode("latin-1")
+                mime_msg = email.message_from_bytes(hdr + payload)
+                for part in mime_msg.walk():
+                    if part.get_param("name", header="content-disposition") == "image":
+                        extracted = part.get_payload(decode=True)
+                        if extracted:
+                            return extracted
+            except Exception:
+                pass
+
+            # Fallback de extração manual caso o parser MIME falhe
+            try:
+                idx = payload.find(b"\r\n\r\n")
+                if idx != -1:
+                    body_start = idx + 4
+                    end_idx = payload.rfind(b"\r\n--")
+                    if end_idx > body_start:
+                        return payload[body_start:end_idx]
+                    return payload[body_start:]
+            except Exception:
+                pass
+
+        return payload
+
     def do_GET(self):
         if self.path == "/health":
             body = json.dumps({
@@ -55,10 +84,11 @@ class MockFaceHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path == "/v1/embeddings":
-            payload = self.read_payload()
+            raw_payload = self.read_payload()
+            image_bytes = self.extract_image_bytes(raw_payload)
 
-            # Vetor determinístico normalizado L2 de 512 dimensões a partir do hash do payload
-            h = hashlib.sha256(payload).digest()
+            # Vetor determinístico normalizado L2 de 512 dimensões a partir do hash da imagem
+            h = hashlib.sha256(image_bytes).digest()
             val = int.from_bytes(h[:4], "big")
             vec = []
             for _ in range(512):
