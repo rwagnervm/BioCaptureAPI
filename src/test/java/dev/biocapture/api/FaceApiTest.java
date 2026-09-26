@@ -33,16 +33,20 @@ class FaceApiTest {
 
     @BeforeEach
     void configureContract() throws SQLException {
-        try (var connection = dataSource.getConnection();
-                var statement = connection.prepareStatement("""
-                        INSERT INTO face_model_contracts
-                            (purpose, model_id, model_digest, preprocessing_version, embedding_dimension, active)
-                        VALUES ('identification', 'test-model', ?, 'test-v1', 512, TRUE)
-                        ON CONFLICT (model_id, model_digest, preprocessing_version)
-                        DO UPDATE SET active = TRUE
-                        """)) {
-            statement.setString(1, DIGEST);
-            statement.executeUpdate();
+        try (var connection = dataSource.getConnection()) {
+            try (var deactivate = connection.createStatement()) {
+                deactivate.executeUpdate("UPDATE face_model_contracts SET active = FALSE WHERE active = TRUE");
+            }
+            try (var statement = connection.prepareStatement("""
+                    INSERT INTO face_model_contracts
+                        (purpose, model_id, model_digest, preprocessing_version, embedding_dimension, active)
+                    VALUES ('identification', 'test-model', ?, 'test-v1', 512, TRUE)
+                    ON CONFLICT (model_id, model_digest, preprocessing_version)
+                    DO UPDATE SET active = TRUE
+                    """)) {
+                statement.setString(1, DIGEST);
+                statement.executeUpdate();
+            }
         }
     }
 

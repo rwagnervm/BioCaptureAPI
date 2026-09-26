@@ -60,6 +60,7 @@ class InsightFaceEngine:
             name=self.settings.model_id,
             root=str(model_root),
             providers=[self.settings.provider],
+            allowed_modules=["detection", "recognition"],
         )
         context_id = 0 if self.settings.provider != "CPUExecutionProvider" else -1
         analysis.prepare(
