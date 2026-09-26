@@ -67,5 +67,5 @@ echo "--------------------------------------------------------"
 echo "Pressione Ctrl+C a qualquer momento para encerrar tudo."
 echo ""
 
-./mvnw quarkus:dev
+./mvnw quarkus:dev -Dquarkus.test.continuous-testing=disabled
 
