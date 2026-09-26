@@ -1,6 +1,7 @@
 package dev.biocapture.api;
 
 import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.notNullValue;
@@ -34,8 +35,10 @@ class FaceApiTest {
     @BeforeEach
     void configureContract() throws SQLException {
         try (var connection = dataSource.getConnection()) {
-            try (var deactivate = connection.createStatement()) {
-                deactivate.executeUpdate("UPDATE face_model_contracts SET active = FALSE WHERE active = TRUE");
+            try (var cleanup = connection.createStatement()) {
+                cleanup.executeUpdate("DELETE FROM faces");
+                cleanup.executeUpdate("DELETE FROM people");
+                cleanup.executeUpdate("UPDATE face_model_contracts SET active = FALSE WHERE active = TRUE");
             }
             try (var statement = connection.prepareStatement("""
                     INSERT INTO face_model_contracts
@@ -108,5 +111,36 @@ class FaceApiTest {
                 org.junit.jupiter.api.Assertions.assertEquals(0, result.getLong(1));
             }
         }
+    }
+
+    @Test
+    void rejectsDuplicateFaceRegistration() {
+        given()
+                .contentType(ContentType.JSON)
+                .body("{\"identifier\":\"dup-face-person-1\",\"name\":\"Person 1\","
+                        + "\"face\":{\"base64\":\"" + PNG + "\"}}")
+                .when().post("/register")
+                .then()
+                .statusCode(201);
+
+        // Tentativa de cadastrar a mesma face para outra pessoa
+        given()
+                .contentType(ContentType.JSON)
+                .body("{\"identifier\":\"dup-face-person-2\",\"name\":\"Person 2\","
+                        + "\"face\":{\"base64\":\"" + PNG + "\"}}")
+                .when().post("/register")
+                .then()
+                .statusCode(409)
+                .body("detail", containsString("Face"));
+
+        // Tentativa de cadastrar a mesma face novamente para a mesma pessoa
+        given()
+                .contentType(ContentType.JSON)
+                .body("{\"identifier\":\"dup-face-person-1\",\"name\":\"Person 1\","
+                        + "\"face\":{\"base64\":\"" + PNG + "\"}}")
+                .when().post("/register")
+                .then()
+                .statusCode(409)
+                .body("detail", containsString("Face"));
     }
 }

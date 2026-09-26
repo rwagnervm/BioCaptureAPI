@@ -65,6 +65,33 @@ public class FaceRepository {
         }
     }
 
+    public Optional<FaceSearchCandidate> findBySha256(String sha256) {
+        var sql = """
+                SELECT f.id, p.public_identifier, p.name
+                FROM faces f
+                JOIN people p ON p.id = f.person_id
+                WHERE f.image_sha256 = ?
+                LIMIT 1
+                """;
+        try (var connection = dataSource.getConnection();
+                var statement = connection.prepareStatement(sql)) {
+            statement.setString(1, sha256);
+            try (var result = statement.executeQuery()) {
+                if (result.next()) {
+                    return Optional.of(new FaceSearchCandidate(
+                            result.getLong(1),
+                            result.getString(2),
+                            result.getString(3),
+                            new float[0],
+                            0.0));
+                }
+                return Optional.empty();
+            }
+        } catch (SQLException exception) {
+            throw new IllegalStateException("Falha ao consultar duplicidade por hash de face", exception);
+        }
+    }
+
     private long activeContractId(Connection connection) throws SQLException {
         var sql = """
                 SELECT id FROM face_model_contracts

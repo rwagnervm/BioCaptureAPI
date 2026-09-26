@@ -16,6 +16,8 @@ import dev.biocapture.persistence.Fingerprint;
 import dev.biocapture.persistence.FingerprintRepository;
 import dev.biocapture.persistence.Person;
 import dev.biocapture.persistence.PersonRepository;
+import dev.biocapture.config.FaceConfig;
+import dev.biocapture.persistence.FaceSearchCandidate;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Event;
 import jakarta.transaction.Transactional;
@@ -28,18 +30,21 @@ public class RegisterService {
     private final FingerprintProcessor processor;
     private final Event<FingerprintsCommitted> committedFingerprints;
     private final FaceRepository faces;
+    private final FaceConfig faceConfig;
 
     public RegisterService(
             PersonRepository people,
             FingerprintRepository fingerprints,
             FingerprintProcessor processor,
             Event<FingerprintsCommitted> committedFingerprints,
-            FaceRepository faces) {
+            FaceRepository faces,
+            FaceConfig faceConfig) {
         this.people = people;
         this.fingerprints = fingerprints;
         this.processor = processor;
         this.committedFingerprints = committedFingerprints;
         this.faces = faces;
+        this.faceConfig = faceConfig;
     }
 
     @Transactional
@@ -52,6 +57,9 @@ public class RegisterService {
         }
         validatePositions(request);
         var identifier = request.identifier().trim();
+        if (preparedFace != null) {
+            validateUniqueFace(identifier, preparedFace);
+        }
         var suppliedName = normalizeName(request.name());
         var existing = people.findByIdentifier(identifier);
         var created = existing.isEmpty();
@@ -122,5 +130,48 @@ public class RegisterService {
             return null;
         }
         return name.trim();
+    }
+
+    private void validateUniqueFace(String identifier, PreparedFace preparedFace) {
+        var existingByHash = faces.findBySha256(preparedFace.imageSha256());
+        if (existingByHash.isPresent()) {
+            var existing = existingByHash.get();
+            throw new ApiException(
+                    Response.Status.CONFLICT,
+                    "Face idêntica já cadastrada para o identificador: " + existing.identifier());
+        }
+
+        var probe = preparedFace.embedding().values();
+        var nearestCandidate = faces.nearest(probe);
+        if (nearestCandidate.isPresent()) {
+            var candidate = nearestCandidate.get();
+            var score = cosine(probe, candidate.embedding());
+            if (score >= 0.95) {
+                throw new ApiException(
+                        Response.Status.CONFLICT,
+                        "Face idêntica já cadastrada para o identificador: " + candidate.identifier());
+            }
+            if (!candidate.identifier().equals(identifier) && score >= faceConfig.matchThreshold()) {
+                throw new ApiException(
+                        Response.Status.CONFLICT,
+                        "Face já cadastrada para outro identificador: " + candidate.identifier());
+            }
+        }
+    }
+
+    private double cosine(float[] left, float[] right) {
+        if (left.length != right.length) {
+            return 0.0;
+        }
+        double dot = 0;
+        double leftNorm = 0;
+        double rightNorm = 0;
+        for (int index = 0; index < left.length; index++) {
+            dot += (double) left[index] * right[index];
+            leftNorm += (double) left[index] * left[index];
+            rightNorm += (double) right[index] * right[index];
+        }
+        var denominator = Math.sqrt(leftNorm) * Math.sqrt(rightNorm);
+        return denominator == 0 ? 0 : dot / denominator;
     }
 }
