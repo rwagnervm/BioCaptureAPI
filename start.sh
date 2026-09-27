@@ -40,12 +40,32 @@ fi
 # Cria venv caso não exista
 if [ ! -d "$SCRIPT_DIR/face-service/.venv" ]; then
     echo "Criando ambiente virtual Python para o Face Service..."
-    python3 -m venv "$SCRIPT_DIR/face-service/.venv"
+    python3 -m venv "$SCRIPT_DIR/face-service/.venv" || python3 -m venv --without-pip "$SCRIPT_DIR/face-service/.venv" || true
 fi
 
 PYTHON_BIN="$SCRIPT_DIR/face-service/.venv/bin/python"
 if [ ! -f "$PYTHON_BIN" ]; then
     PYTHON_BIN="python3"
+fi
+
+# Garante que o pip esteja instalado no ambiente virtual
+if ! "$PYTHON_BIN" -m pip --version >/dev/null 2>&1; then
+    echo "Pip não encontrado no ambiente virtual ($PYTHON_BIN). Instalando pip..."
+    if ! "$PYTHON_BIN" -m ensurepip >/dev/null 2>&1; then
+        if command -v curl >/dev/null 2>&1; then
+            curl -sS https://bootstrap.pypa.io/get-pip.py | "$PYTHON_BIN" >/dev/null 2>&1 || true
+        elif command -v wget >/dev/null 2>&1; then
+            wget -qO- https://bootstrap.pypa.io/get-pip.py | "$PYTHON_BIN" >/dev/null 2>&1 || true
+        fi
+    fi
+fi
+
+if ! "$PYTHON_BIN" -m pip --version >/dev/null 2>&1; then
+    echo "ERRO: O pip não está disponível em $PYTHON_BIN."
+    echo "Para resolver no Ubuntu/Debian, instale os pacotes necessários e execute novamente:"
+    echo "  sudo apt update && sudo apt install -y python3-venv python3-pip"
+    echo "  rm -rf \"$SCRIPT_DIR/face-service/.venv\""
+    exit 1
 fi
 
 # Verifica se as dependências do InsightFace estão instaladas
