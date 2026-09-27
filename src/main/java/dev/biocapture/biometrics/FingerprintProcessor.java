@@ -33,7 +33,8 @@ public class FingerprintProcessor {
             throw tooLarge();
         }
         try {
-            return Base64.getDecoder().decode(encoded);
+            var sanitized = encoded.replaceAll("\\s+", "");
+            return Base64.getDecoder().decode(sanitized);
         } catch (IllegalArgumentException exception) {
             throw badRequest("Base64 inválido");
         }

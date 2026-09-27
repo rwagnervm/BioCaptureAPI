@@ -93,10 +93,12 @@ if not os.path.isfile(model_file) or os.path.getsize(model_file) < 100000000:
 '
 
 export FACE_API_KEY="development-only-key"
+export FACE_ENABLED="true"
 export FACE_MODEL_ID="buffalo_l"
 export FACE_MODEL_ROOT="$HOME/.insightface"
 export FACE_MODEL_FILE="$HOME/.insightface/models/buffalo_l/w600k_r50.onnx"
 export FACE_MODEL_SHA256="4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43"
+export FACE_MODEL_DIGEST="4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43"
 export FACE_PREPROCESSING_VERSION="v1"
 export FACE_PROVIDER="CPUExecutionProvider"
 

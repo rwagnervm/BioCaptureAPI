@@ -42,7 +42,8 @@ public class FacePreparationService {
             throw tooLarge();
         }
         try {
-            var bytes = Base64.getDecoder().decode(encoded);
+            var sanitized = encoded.replaceAll("\\s+", "");
+            var bytes = Base64.getDecoder().decode(sanitized);
             if (bytes.length > config.maxImageBytes()) {
                 throw tooLarge();
             }
