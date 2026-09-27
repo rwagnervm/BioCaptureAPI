@@ -52,3 +52,4 @@ trivy-results.txt
 /.quarkus/cli/plugins/
 # TLS Certificates
 .certs/
+*.log
