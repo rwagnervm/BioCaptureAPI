@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 REMOTE_USER="${REMOTE_USER:-pedro}"
-REMOTE_HOST="${REMOTE_HOST:-192.168.68.88}"
+REMOTE_HOST="${REMOTE_HOST:-192.168.68.50}"
 REMOTE_WIN_DIR="${REMOTE_WIN_DIR:-D:/biocaptureapi}"
 REMOTE_WSL_DIR="${REMOTE_WSL_DIR:-/mnt/d/biocaptureapi}"
 REMOTE_WSL_DISTRO="${REMOTE_WSL_DISTRO:-}"
@@ -24,17 +24,20 @@ echo "1/2. Sincronizando fontes deste computador para o servidor remoto ($REMOTE
 # Garante que o diretório remoto exista
 ssh "$REMOTE_USER@$REMOTE_HOST" "cmd /c \"if not exist $REMOTE_WIN_DIR mkdir $REMOTE_WIN_DIR\"" 2>/dev/null || true
 
-# Empacota e envia via pipe SSH sem arquivos temporários pesados ou caches
-tar --exclude='.git' \
+# Sincroniza arquivos removendo os que foram excluídos/renomeados localmente
+rsync -avz --delete \
+    --exclude='.git' \
     --exclude='target' \
     --exclude='.venv' \
     --exclude='face-service/.venv' \
     --exclude='face-service/models' \
     --exclude='__pycache__' \
     --exclude='*.log' \
+    --exclude='*.local.md' \
     --exclude='.idea' \
     --exclude='.vscode' \
-    -czf - -C "$SCRIPT_DIR" . | ssh "$REMOTE_USER@$REMOTE_HOST" "tar -xzf - -C $REMOTE_WIN_DIR"
+    -e ssh --rsync-path="wsl rsync" \
+    "$SCRIPT_DIR/" "$REMOTE_USER@$REMOTE_HOST:$REMOTE_WSL_DIR/"
 
 echo "✔ Fontes transferidos com sucesso!"
 echo ""

@@ -16,7 +16,6 @@ public class FaceEnabledProfile implements QuarkusTestProfile {
                 Map.entry("biocapture.face.preprocessing-version", "test-v1"),
                 Map.entry("biocapture.face.embedding-dimension", "512"),
                 Map.entry("biocapture.face.match-threshold", "0.4"),
-                Map.entry("quarkus.datasource.devservices.image-name", "pgvector/pgvector:0.8.6-pg18"),
-                Map.entry("quarkus.flyway.locations", "db/migration,db/face-migration"));
+                Map.entry("quarkus.datasource.devservices.image-name", "pgvector/pgvector:0.8.6-pg18"));
     }
 }

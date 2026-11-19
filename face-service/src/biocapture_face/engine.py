@@ -7,6 +7,8 @@ from typing import Protocol
 import numpy as np
 
 from .config import Settings
+from .liveness import PassiveLivenessDetector
+from .quality import FaceQuality, measure
 
 
 class FaceCountError(ValueError):
@@ -23,6 +25,11 @@ class InvalidImageError(ValueError):
 class Extraction:
     embedding: list[float]
     detection_score: float
+    liveness_score: float | None = None
+    """Probabilidade de rosto real (prova de vida passiva); ``None`` quando desligada."""
+    quality: FaceQuality | None = None
+    aligned_face_png: bytes | None = None
+    """Rosto normalizado (alinhamento ArcFace) em PNG."""
 
 
 class FaceEngine(Protocol):
@@ -34,14 +41,22 @@ class FaceEngine(Protocol):
     def extract(self, image: bytes) -> Extraction: ...
 
 
+# landmark_3d_68 (1k3d68.onnx, no pacote buffalo_l) dá a pose da cabeça.
+POSE_MODULE = "landmark_3d_68"
+ALLOWED_MODULES = ["detection", "recognition", POSE_MODULE]
+
+
 class InsightFaceEngine:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, liveness: PassiveLivenessDetector | None = None):
         self.settings = settings
         self._analysis = None
+        if liveness is None and settings.liveness_enabled:
+            liveness = PassiveLivenessDetector(settings.resolved_liveness_model_dir)
+        self.liveness = liveness
 
     @property
     def ready(self) -> bool:
-        return self._analysis is not None
+        return self._analysis is not None and (self.liveness is None or self.liveness.ready)
 
     def start(self) -> None:
         model_file = self.settings.model_file.resolve()
@@ -54,19 +69,59 @@ class InsightFaceEngine:
         if digest.lower() != self.settings.model_sha256.lower():
             raise RuntimeError("Model SHA-256 does not match FACE_MODEL_SHA256")
 
+        # Falha cedo se a prova de vida estiver ligada e os modelos não estiverem na pasta.
+        if self.liveness is not None:
+            self.liveness.start()
+
+        import onnxruntime as ort
         from insightface.app import FaceAnalysis
 
-        analysis = FaceAnalysis(
-            name=self.settings.model_id,
-            root=str(model_root),
-            providers=[self.settings.provider],
-            allowed_modules=["detection", "recognition"],
-        )
-        context_id = 0 if self.settings.provider != "CPUExecutionProvider" else -1
-        analysis.prepare(
-            ctx_id=context_id,
-            det_size=(self.settings.detection_width, self.settings.detection_height),
-        )
+        available_providers = ort.get_available_providers()
+        provider_setting = self.settings.provider
+
+        if provider_setting == "auto":
+            use_cuda = "CUDAExecutionProvider" in available_providers
+            providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if use_cuda else ["CPUExecutionProvider"]
+            context_id = 0 if use_cuda else -1
+        elif provider_setting == "CUDAExecutionProvider":
+            providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+            context_id = 0
+        else:
+            providers = [provider_setting]
+            context_id = 0 if provider_setting != "CPUExecutionProvider" else -1
+
+        try:
+            analysis = FaceAnalysis(
+                name=self.settings.model_id,
+                root=str(model_root),
+                providers=providers,
+                allowed_modules=ALLOWED_MODULES,
+            )
+            analysis.prepare(
+                ctx_id=context_id,
+                det_size=(self.settings.detection_width, self.settings.detection_height),
+            )
+        except Exception as exc:
+            if context_id >= 0:
+                print(
+                    f"[FaceEngine] Falha ao inicializar com GPU ({exc}). Recorrendo a CPUExecutionProvider...",
+                    flush=True,
+                )
+                analysis = FaceAnalysis(
+                    name=self.settings.model_id,
+                    root=str(model_root),
+                    providers=["CPUExecutionProvider"],
+                    allowed_modules=ALLOWED_MODULES,
+                )
+                analysis.prepare(
+                    ctx_id=-1,
+                    det_size=(self.settings.detection_width, self.settings.detection_height),
+                )
+            else:
+                raise exc
+
+        if POSE_MODULE not in analysis.models:
+            raise RuntimeError(f"Model pack {self.settings.model_id} has no {POSE_MODULE} model (head pose)")
         self._analysis = analysis
 
     def extract(self, image: bytes) -> Extraction:
@@ -94,4 +149,12 @@ class InsightFaceEngine:
         norm = float(np.linalg.norm(embedding))
         if abs(norm - 1.0) > 0.002:
             raise RuntimeError("Embedding is not L2-normalized")
-        return Extraction(embedding=embedding.tolist(), detection_score=float(face.det_score))
+        quality, aligned_png = measure(decoded, face, self.settings.aligned_face_size)
+        liveness_score = None if self.liveness is None else self.liveness.score(decoded).score
+        return Extraction(
+            embedding=embedding.tolist(),
+            detection_score=float(face.det_score),
+            liveness_score=liveness_score,
+            quality=quality,
+            aligned_face_png=aligned_png,
+        )

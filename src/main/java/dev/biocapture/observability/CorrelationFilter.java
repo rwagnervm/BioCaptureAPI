@@ -17,7 +17,14 @@ import jakarta.ws.rs.ext.Provider;
 @Priority(Priorities.HEADER_DECORATOR)
 public class CorrelationFilter implements ContainerRequestFilter, ContainerResponseFilter {
     public static final String HEADER = "X-Correlation-ID";
+    private static final String MDC_KEY = "correlationId";
     private static final String PROPERTY = CorrelationFilter.class.getName() + ".id";
+
+    /** Correlation ID da requisição atual, ou um novo quando chamado fora de uma requisição. */
+    public static String currentOrNew() {
+        var value = MDC.get(MDC_KEY);
+        return value == null ? UUID.randomUUID().toString() : value.toString();
+    }
 
     @Override
     public void filter(ContainerRequestContext context) throws IOException {
@@ -26,7 +33,7 @@ public class CorrelationFilter implements ContainerRequestFilter, ContainerRespo
                 ? UUID.randomUUID().toString()
                 : supplied;
         context.setProperty(PROPERTY, correlationId);
-        MDC.put("correlationId", correlationId);
+        MDC.put(MDC_KEY, correlationId);
     }
 
     @Override
@@ -35,6 +42,6 @@ public class CorrelationFilter implements ContainerRequestFilter, ContainerRespo
         if (correlationId != null) {
             response.getHeaders().putSingle(HEADER, correlationId.toString());
         }
-        MDC.remove("correlationId");
+        MDC.remove(MDC_KEY);
     }
 }

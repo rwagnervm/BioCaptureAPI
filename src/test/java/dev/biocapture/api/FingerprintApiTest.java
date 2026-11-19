@@ -35,7 +35,7 @@ class FingerprintApiTest {
         given()
                 .contentType(ContentType.JSON)
                 .body("{\"probe\":\"" + WSQ + "\",\"candidate\":\"" + WSQ + "\"}")
-                .when().post("/compare")
+                .when().post("/compareFingerprint")
                 .then()
                 .statusCode(200)
                 .body("score", greaterThan(40.0f));
@@ -43,7 +43,7 @@ class FingerprintApiTest {
         given()
                 .multiPart("probe", "probe.png", Base64.getDecoder().decode(PNG), "image/png")
                 .multiPart("candidate", "candidate.png", Base64.getDecoder().decode(PNG), "image/png")
-                .when().post("/compare")
+                .when().post("/compareFingerprint")
                 .then()
                 .statusCode(200)
                 .body("score", greaterThan(40.0f));
@@ -79,7 +79,7 @@ class FingerprintApiTest {
         given()
                 .contentType(ContentType.JSON)
                 .body("{\"base64\":\"" + WSQ + "\"}")
-                .when().post("/search")
+                .when().post("/searchFingerprint")
                 .then()
                 .statusCode(200)
                 .body("matches", hasSize(3))
@@ -90,6 +90,22 @@ class FingerprintApiTest {
                 .body("matches[2].position", equalTo(8))
                 .body("matches[0].score", greaterThan(40.0f));
 
+        given()
+                .contentType(ContentType.JSON)
+                .body("{\"base64\":\"" + WSQ + "\"}")
+                .when().post("/searchFingerprint?limit=1")
+                .then()
+                .statusCode(200)
+                .body("matches", hasSize(1))
+                .body("matches[0].position", equalTo(2));
+
+        given()
+                .contentType(ContentType.JSON)
+                .body("{\"base64\":\"" + WSQ + "\"}")
+                .when().post("/searchFingerprint?limit=0")
+                .then()
+                .statusCode(400);
+
         org.junit.jupiter.api.Assertions.assertEquals(fingerprints.count(), cache.size());
     }
 
@@ -98,7 +114,7 @@ class FingerprintApiTest {
         given()
                 .contentType(ContentType.JSON)
                 .body("{\"base64\":\"" + PNG + "\"}")
-                .when().post("/search")
+                .when().post("/searchFingerprint")
                 .then()
                 .statusCode(200)
                 .body("matches", not(nullValue()));
@@ -109,7 +125,7 @@ class FingerprintApiTest {
         given()
                 .contentType(ContentType.JSON)
                 .body("{\"probe\":\"invalid\",\"candidate\":\"invalid\"}")
-                .when().post("/compare")
+                .when().post("/compareFingerprint")
                 .then()
                 .statusCode(400)
                 .contentType("application/problem+json")

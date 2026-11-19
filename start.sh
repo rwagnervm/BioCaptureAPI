@@ -68,11 +68,44 @@ if ! "$PYTHON_BIN" -m pip --version >/dev/null 2>&1; then
     exit 1
 fi
 
-# Verifica se as dependências do InsightFace estão instaladas
-if ! "$PYTHON_BIN" -c "import insightface, onnxruntime, cv2, uvicorn, fastapi" >/dev/null 2>&1; then
-    echo "Instalando dependências do InsightFace (isso pode demorar na primeira vez)..."
+# Detecção automática de GPU NVIDIA
+USE_GPU=false
+if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
+    USE_GPU=true
+    GPU_NAME=$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -n1)
+    echo "✔ GPU NVIDIA detectada: ${GPU_NAME:-Dispositivo NVIDIA ativo}"
+    TARGET_ONNX_PKG="onnxruntime-gpu>=1.22,<2"
+    TARGET_ONNX_NAME="onnxruntime-gpu"
+    TARGET_PROVIDER="auto"
+else
+    echo "ℹ Nenhuma GPU NVIDIA detectada via nvidia-smi. Utilizando modo CPU."
+    TARGET_ONNX_PKG="onnxruntime>=1.22,<2"
+    TARGET_ONNX_NAME="onnxruntime"
+    TARGET_PROVIDER="CPUExecutionProvider"
+fi
+
+# Verifica qual versão do onnxruntime está atualmente instalada no ambiente virtual
+INSTALLED_ONNX=$("$PYTHON_BIN" -c "
+import importlib.metadata
+for pkg in ['onnxruntime-gpu', 'onnxruntime']:
+    try:
+        importlib.metadata.version(pkg)
+        print(pkg)
+        break
+    except Exception:
+        pass
+" 2>/dev/null || echo "")
+
+# Verifica se as dependências do InsightFace estão instaladas e no tipo correto (CPU vs GPU)
+# OpenCV 5 removeu o leitor de modelos Caffe (cv2.dnn.readNetFromCaffe), usado pela prova de vida: exige a série 4.
+if ! "$PYTHON_BIN" -c "import insightface, onnxruntime, cv2, uvicorn, fastapi, wsq, PIL, fingerprint_enhancer; assert cv2.__version__.startswith('4.') and hasattr(cv2.dnn, 'readNetFromCaffe')" >/dev/null 2>&1 || [ "$INSTALLED_ONNX" != "$TARGET_ONNX_NAME" ]; then
+    echo "Instalando/atualizando dependências do Face Service ($TARGET_ONNX_NAME)..."
     "$PYTHON_BIN" -m pip install -q --upgrade pip
-    "$PYTHON_BIN" -m pip install -q "fastapi>=0.116,<1" "insightface>=2.0,<3" "numpy>=2,<3" "onnxruntime>=1.22,<2" "opencv-python-headless>=4.12,<6" "pydantic-settings>=2.10,<3" "python-multipart>=0.0.20,<1" "uvicorn[standard]>=0.35,<1"
+    if [ "$USE_GPU" = true ] && [ "$INSTALLED_ONNX" = "onnxruntime" ]; then
+        echo "Removendo onnxruntime (CPU) para instalar onnxruntime-gpu..."
+        "$PYTHON_BIN" -m pip uninstall -y onnxruntime >/dev/null 2>&1 || true
+    fi
+    "$PYTHON_BIN" -m pip install -q "fastapi>=0.116,<1" "insightface>=2.0,<3" "numpy>=2,<3" "$TARGET_ONNX_PKG" "opencv-python-headless>=4.12,<5" "opencv-python>=4.12,<5" "pydantic-settings>=2.10,<3" "python-multipart>=0.0.20,<1" "uvicorn[standard]>=0.35,<1" "wsq>=0.8" "Pillow>=10.0,<13" "fingerprint-enhancer>=0.0.14"
 fi
 
 # Garante que o modelo buffalo_l esteja baixado e íntegro
@@ -100,7 +133,7 @@ export FACE_MODEL_FILE="$HOME/.insightface/models/buffalo_l/w600k_r50.onnx"
 export FACE_MODEL_SHA256="4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43"
 export FACE_MODEL_DIGEST="4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43"
 export FACE_PREPROCESSING_VERSION="v1"
-export FACE_PROVIDER="CPUExecutionProvider"
+export FACE_PROVIDER="${FACE_PROVIDER:-$TARGET_PROVIDER}"
 
 # Inicia o face service real (FastAPI + InsightFace)
 "$PYTHON_BIN" -m uvicorn biocapture_face.main:app --app-dir "$SCRIPT_DIR/face-service/src" --host 0.0.0.0 --port 8000 > "$SCRIPT_DIR/face-service.log" 2>&1 &
@@ -135,5 +168,7 @@ echo "--------------------------------------------------------"
 echo "Pressione Ctrl+C a qualquer momento para encerrar tudo."
 echo ""
 
-./mvnw quarkus:dev -Dquarkus.test.continuous-testing=disabled
+# clean: o deploy não sincroniza target/, então recursos removidos (ex.: migrations antigas)
+# ficariam em target/classes e seriam aplicados pelo Flyway.
+./mvnw clean quarkus:dev -Dquarkus.test.continuous-testing=disabled
 

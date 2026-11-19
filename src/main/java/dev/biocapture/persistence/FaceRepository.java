@@ -5,6 +5,7 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.util.Optional;
 
 import javax.sql.DataSource;
@@ -114,15 +115,51 @@ public class FaceRepository {
 
     private long insertFace(Connection connection, long personId, PreparedFace face) throws SQLException {
         var sql = """
-                INSERT INTO faces (person_id, image_bytes, image_format, image_sha256, detection_score)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO faces (person_id, image_bytes, image_format, image_sha256, detection_score,
+                                   image_width, image_height, box_x, box_y, box_width, box_height,
+                                   aligned_image, pose_yaw, pose_pitch, pose_roll, sharpness, brightness,
+                                   liveness_score)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
+        var embedding = face.embedding();
+        var quality = embedding.quality();
         try (var statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             statement.setLong(1, personId);
             statement.setBytes(2, face.imageBytes());
             statement.setString(3, face.imageFormat());
             statement.setString(4, face.imageSha256());
-            statement.setFloat(5, (float) face.embedding().detectionScore());
+            statement.setFloat(5, (float) embedding.detectionScore());
+            if (quality == null) {
+                for (int index = 6; index <= 11; index++) {
+                    statement.setNull(index, Types.INTEGER);
+                }
+                for (int index = 13; index <= 17; index++) {
+                    statement.setNull(index, Types.REAL);
+                }
+            } else {
+                statement.setInt(6, quality.imageWidth());
+                statement.setInt(7, quality.imageHeight());
+                statement.setInt(8, quality.faceBox().x());
+                statement.setInt(9, quality.faceBox().y());
+                statement.setInt(10, quality.faceBox().width());
+                statement.setInt(11, quality.faceBox().height());
+                statement.setFloat(13, (float) quality.pose().yaw());
+                statement.setFloat(14, (float) quality.pose().pitch());
+                statement.setFloat(15, (float) quality.pose().roll());
+                statement.setFloat(16, (float) quality.sharpness());
+                statement.setFloat(17, (float) quality.brightness());
+            }
+            var aligned = embedding.alignedFace();
+            if (aligned == null) {
+                statement.setNull(12, Types.BINARY);
+            } else {
+                statement.setBytes(12, aligned);
+            }
+            if (embedding.livenessScore() == null) {
+                statement.setNull(18, Types.REAL);
+            } else {
+                statement.setFloat(18, embedding.livenessScore().floatValue());
+            }
             statement.executeUpdate();
             try (var keys = statement.getGeneratedKeys()) {
                 if (!keys.next()) {

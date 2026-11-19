@@ -11,4 +11,7 @@ public interface FingerprintConfig {
     long maxImageBytes();
 
     long maxPixels();
+
+    /** Threads usadas na busca 1:N; 0 usa o número de CPUs disponíveis. */
+    int searchParallelism();
 }

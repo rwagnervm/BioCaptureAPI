@@ -9,6 +9,7 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 
@@ -23,6 +24,16 @@ public interface FaceServiceClient {
     @Path("/v1/embeddings")
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     FaceEmbeddingResponse extract(
+            @HeaderParam("Authorization") String authorization,
+            @HeaderParam("X-Correlation-ID") String correlationId,
+            @RestForm("image") @PartType(MediaType.APPLICATION_OCTET_STREAM) byte[] image);
+
+    @POST
+    @Path("/{version}/wsq/encode")
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    @Produces(MediaType.APPLICATION_OCTET_STREAM)
+    byte[] encodeWsq(
+            @PathParam("version") String version,
             @HeaderParam("Authorization") String authorization,
             @HeaderParam("X-Correlation-ID") String correlationId,
             @RestForm("image") @PartType(MediaType.APPLICATION_OCTET_STREAM) byte[] image);

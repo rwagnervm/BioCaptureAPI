@@ -36,7 +36,6 @@ O PostgreSQL pgvector fica em `localhost:5433`. Configure a API:
 DB_URL=jdbc:postgresql://localhost:5433/sourceafis
 DB_USERNAME=postgres
 DB_PASSWORD=postgres
-FLYWAY_LOCATIONS=db/migration,db/face-migration
 FACE_ENABLED=true
 FACE_SERVICE_URL=http://localhost:8000
 FACE_SERVICE_API_KEY=change-me-at-least-16-characters
@@ -68,7 +67,74 @@ Content-Type: application/json
 
 Retorna somente o melhor candidato acima do limiar. Imagens e embeddings não são retornados.
 
+### Prova de vida passiva (anti-spoofing)
+
+Toda imagem facial (`/register`, `/searchFace` e as duas imagens do `/compareFace`) passa por uma prova de vida **passiva de um único frame** no face-service, junto com o embedding:
+
+- modelos **MiniFASNetV2 (escala 2.7) + MiniFASNetV1SE (escala 4.0)** do [Silent-Face-Anti-Spoofing](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing) (Minivision, Apache-2.0), convertidos para ONNX e rodando no mesmo onnxruntime;
+- o rosto é localizado pelo detector RetinaFace (Caffe) do próprio projeto, porque os modelos foram treinados com recortes desse detector;
+- o score é a probabilidade média de "rosto real" (0..1), devolvida em `liveness_score` no `/v1/embeddings` e registrada no log do face-service (`liveness score=...`).
+
+A API recusa a imagem quando o score fica abaixo do mínimo:
+
+| Situação | Resposta |
+| --- | --- |
+| score < `FACE_LIVENESS_MIN` (padrão `0.5`) | `422` "Prova de vida não aprovada: a imagem parece ser foto de foto ou de tela (score X; mínimo Y)" |
+| detector de vivacidade não acha o rosto | `422` "Prova de vida não pôde ser avaliada..." |
+| `FACE_LIVENESS_REQUIRED=true` e o face-service sem prova de vida | `503`, e o `/q/health/ready` fica DOWN |
+
+Configuração:
+
+```dotenv
+# API
+FACE_LIVENESS_REQUIRED=true
+FACE_LIVENESS_MIN=0.5
+# face-service
+FACE_LIVENESS_ENABLED=true
+# FACE_LIVENESS_MODEL_DIR=/models/anti_spoof   # padrão: <FACE_MODEL_ROOT>/anti_spoof
+```
+
+Com `FACE_LIVENESS_ENABLED=true`, o face-service **não sobe** se faltarem os arquivos em `<FACE_MODEL_ROOT>/anti_spoof` (`minifasnet_v2_scale2.7_80x80.onnx`, `minifasnet_v1se_scale4.0_80x80.onnx`, `deploy.prototxt`, `Widerface-RetinaFace.caffemodel`). Para gerá-los (uma vez, fora do servidor):
+
+```bash
+git clone --depth 1 https://github.com/minivision-ai/Silent-Face-Anti-Spoofing.git /tmp/sfas
+uv venv /tmp/convvenv
+VIRTUAL_ENV=/tmp/convvenv uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+VIRTUAL_ENV=/tmp/convvenv uv pip install onnx onnxruntime onnxscript numpy opencv-python-headless
+/tmp/convvenv/bin/python face-service/tools/antispoof/convert_minifasnet.py \
+    /tmp/sfas/resources /tmp/sfas/images/sample ~/.insightface/anti_spoof
+```
+
+O script confere a paridade PyTorch × ONNX e imprime o resultado das imagens de exemplo do projeto (`image_F1`/`image_F2` = FAKE, `image_T1` = REAL).
+
+### Pose, qualidade e rosto normalizado
+
+Na mesma chamada ao face-service, toda imagem facial também recebe:
+
+- **pose da cabeça** (yaw, pitch, roll em graus), pelo modelo `1k3d68` do pacote `buffalo_l`;
+- **métricas de qualidade**: tamanho do rosto em pixels, nitidez (variância do Laplaciano) e brilho, medidas no rosto normalizado 112×112;
+- **rosto normalizado**: o recorte alinhado pelos 5 pontos de referência (alinhamento ArcFace), em PNG de `FACE_ALIGNED_FACE_SIZE` px (padrão 224), que é o que o reconhecimento vê.
+
+A API recusa com **422** quando algum limite é violado, com uma mensagem que diz o que corrigir (ex.: "Qualidade facial insuficiente: rosto virado para o lado (45°; máximo 30°): olhe de frente para a câmera"). Vale para cadastro, busca e comparação. A qualidade é checada antes da prova de vida, porque rosto virado ou escuro também derruba o score de vivacidade.
+
+| Variável | Padrão | Recusa quando |
+| --- | --- | --- |
+| `FACE_MAX_YAW` / `FACE_MAX_PITCH` / `FACE_MAX_ROLL` | 30 / 30 / 30 | ângulo absoluto acima do limite (graus) |
+| `FACE_MIN_FACE_SIZE` | 80 | lado menor do rosto abaixo do limite (px) |
+| `FACE_MIN_SHARPNESS` | 40 | nitidez abaixo do limite |
+| `FACE_MIN_BRIGHTNESS` / `FACE_MAX_BRIGHTNESS` | 40 / 220 | brilho fora da faixa (0..255) |
+| `FACE_QUALITY_ENABLED` | true | `false` desliga a checagem (as medidas continuam sendo gravadas) |
+
+No cadastro, a tabela `faces` guarda o rosto normalizado (`aligned_image`), a pose (`pose_yaw`, `pose_pitch`, `pose_roll`), `sharpness`, `brightness`, `liveness_score`, o tamanho da imagem e a caixa do rosto (migração `V2__face_alignment_and_quality.sql`). Faces cadastradas antes da V2 ficam com essas colunas nulas.
+
+Os limites foram conferidos com as imagens de exemplo do InsightFace (rosto virado ~30° mede yaw 29°; desfoque moderado leva a nitidez de ~380 para ~74; escurecer para 30% leva o brilho a ~34), mas não com capturas reais do app. Cada medida é registrada no log do face-service (`face detection=... yaw=... sharpness=...`) para calibrar.
+
+Limitações: é uma prova de vida passiva de um frame, que barra principalmente foto impressa e foto de tela. Não substitui a prova de vida ativa no momento da captura, prevista no app com SDK dedicado. O limiar padrão (0,5) é o ponto de decisão do modelo; convém calibrá-lo com capturas reais do app usando os scores do log.
+
 ## Arquitetura
+
+O fluxo detalhado de cada endpoint (chamadas ao face-service, PostgreSQL e cache, autenticação, erros) está em [FLUXOS.md](FLUXOS.md).
+O serviço Python de visão computacional (linguagem, bibliotecas, modelos, rotas e configuração) está descrito em [FACE-SERVICE.md](FACE-SERVICE.md).
 
 ```mermaid
 flowchart LR
@@ -117,11 +183,14 @@ Copie os valores aplicáveis de `.env.example` para o ambiente de execução. N�
 | `MAX_IMAGE_PIXELS`             | `4000000`            | Limite de pixels                       |
 | `HTTP_MAX_BODY_SIZE`           | `12M`                | Limite total do corpo HTTP             |
 | `HTTP_MAX_FORM_ATTRIBUTE_SIZE` | `6M`                 | Limite por parte multipart             |
-| `AUTH_ENABLED`                 | `false`              | Exige JWT OIDC quando`true`          |
+| `AUTH_ENABLED`                 | `false`              | Protege os endpoints biométricos (obrigatório `true` em produção) |
+| `API_KEYS`                     | vazio                | Chaves aceitas em `X-API-Key`, separadas por vírgula (mín. 32 caracteres) |
+| `OIDC_ENABLED`                 | `false`              | Valida Bearer JWT via OIDC (definido no build) |
 | `OIDC_AUTH_SERVER_URL`         | realm local de exemplo | Issuer/auth server OIDC                |
 | `OIDC_CLIENT_ID`               | `biocapture-api`     | Client ID esperado                     |
 | `OIDC_AUDIENCE`                | `biocapture-api`     | Audience esperada no token             |
-| `SWAGGER_UI_ENABLED`           | `true`               | Inclui Swagger UI                      |
+| `SWAGGER_UI_ENABLED`           | `false` (`true` em dev) | Expõe Swagger UI e `/q/openapi`     |
+| `FINGERPRINT_SEARCH_PARALLELISM` | `0` (nº de CPUs)   | Threads da busca 1:N de digitais       |
 | `LOG_JSON`                     | `false`              | Habilita logs JSON                     |
 | `APP_LOG_LEVEL`                | `INFO`               | Nível de log da aplicação           |
 
@@ -133,7 +202,7 @@ Crie o banco local caso ainda não exista:
 createdb -h localhost -U postgres sourceafis
 ```
 
-O Flyway executa as migrações em `src/main/resources/db/migration`. O arquivo `database.sql` permanece como referência do schema. Bancos preexistentes são baselined na versão 0 e recebem as migrações idempotentes, incluindo a alteração que permite `people.name` nulo.
+O Flyway aplica `src/main/resources/db/migration/V1__initial_schema.sql`, com o schema base (digitais, histórico de conversões e biometria facial com pgvector). O PostgreSQL precisa ter a extensão `vector` disponível. A migração é idempotente: bancos preexistentes são baselined na versão 0 (perfis dev/test) e recebem apenas o que faltar. Enquanto o projeto está em desenvolvimento, o schema é uma migration única: mudanças entram direto na V1 (num banco já criado, recrie-o ou apague a linha correspondente de `flyway_schema_history`). `database.sql` é uma cópia da V1 para criação manual do schema.
 
 `people.public_identifier` possui restrição `UNIQUE`. No PostgreSQL essa restrição cria o índice único usado nas buscas, portanto não há um segundo índice redundante.
 
@@ -290,6 +359,8 @@ Multipart:
 curl -X POST http://localhost:3000/search -F fingerprint=@probe.wsq
 ```
 
+O parâmetro opcional `?limit=N` (1 a 1000) devolve só os N melhores resultados; sem ele, todos os resultados acima de `MATCH_THRESHOLD` são retornados. A comparação contra o cache é dividida entre `FINGERPRINT_SEARCH_PARALLELISM` threads quando há mais de 256 candidatos por thread.
+
 Resposta:
 
 ```json
@@ -321,19 +392,26 @@ Erros da API usam `application/problem+json`:
 }
 ```
 
-Status principais: `400`, `401`, `409`, `413`, `415` e `500`. Toda resposta recebe `X-Correlation-ID`; um valor fornecido pelo cliente é aceito até 100 caracteres.
+Status principais: `400`, `401`, `409`, `413`, `415`, `422` (prova de vida não aprovada), `500` e `503`. Toda resposta recebe `X-Correlation-ID`; um valor fornecido pelo cliente é aceito até 100 caracteres.
 
 ## Autenticação
 
-Com `AUTH_ENABLED=false`, as três APIs são públicas. Com `AUTH_ENABLED=true`, a política HTTP exige uma identidade autenticada e o Quarkus OIDC valida o Bearer JWT usando o issuer, client e audience configurados.
+Com `AUTH_ENABLED=false`, os endpoints biométricos (`/compareFingerprint`, `/compareFace`, `/convertFingerprint`, `/register`, `/searchFingerprint`, `/searchFace`) são públicos. Com `AUTH_ENABLED=true`, cada requisição precisa de **uma** das credenciais:
+
+- uma API key listada em `API_KEYS`, enviada no header `X-API-Key`;
+- um Bearer JWT válido, quando `OIDC_ENABLED=true` (o Quarkus OIDC valida issuer, client e audience configurados).
 
 ```bash
-curl -H 'Authorization: Bearer TOKEN' http://localhost:3000/search \
+curl -H 'X-API-Key: SUA_CHAVE' http://localhost:3000/searchFingerprint \
   -H 'Content-Type: application/json' \
   -d '{"base64":"..."}'
 ```
 
-Roles não são exigidas nesta versão. Em produção, use HTTPS e um provedor OIDC confiável.
+Para trocar uma chave sem indisponibilidade, adicione a nova em `API_KEYS`, atualize os clientes e depois remova a antiga.
+
+Em modo de produção (`java -jar`, perfil `prod`) a aplicação **não inicia** se `AUTH_ENABLED` for `false`, se não houver `API_KEYS` nem OIDC, se alguma API key tiver menos de 32 caracteres ou se `FACE_ENABLED=true` com `FACE_SERVICE_API_KEY` ausente ou igual a `development-only-key`. Os modos dev e test não aplicam essa verificação.
+
+Roles não são exigidas nesta versão. Em produção, use HTTPS.
 
 ## Cache biométrico
 
@@ -369,8 +447,7 @@ Imagens, base64, templates, tokens, senhas, nomes e identificadores não são es
 ## Limitações atuais
 
 - cache somente em uma instância;
-- busca linear em todos os templates;
-- resposta de `/search` sem paginação ou `topN`;
+- busca linear (paralelizada) em todos os templates;
 - ausência de endpoints administrativos e exclusão;
 - ausência de autorização por roles;
 - native image e Kubernetes não validados.
