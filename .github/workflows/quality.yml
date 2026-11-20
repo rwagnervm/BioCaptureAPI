@@ -72,7 +72,7 @@ jobs:
           echo "> 💡 *Os relatórios HTML completos com navegação visual linha a linha estão disponíveis para download na seção **Artifacts** abaixo.*" >> $GITHUB_STEP_SUMMARY
 
       - name: Upload JaCoCo Java Coverage Report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: java-jacoco-coverage-report
@@ -80,7 +80,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Python Coverage Report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: python-coverage-report
